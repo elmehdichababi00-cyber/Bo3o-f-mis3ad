@@ -1,0 +1,55 @@
+name: Build APK
+
+on: [push, workflow_dispatch]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract and build Android APK
+        shell: bash
+        run: |
+          set -e
+          rm -rf project_src && mkdir -p project_src
+          unzip -qo "30th-floor-android.zip" -d project_src
+
+          SETTINGS_FILE=$(find project_src -maxdepth 8 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1 || true)
+          if [ -n "$SETTINGS_FILE" ]; then
+            ANDROID_ROOT=$(dirname "$SETTINGS_FILE")
+          else
+            ANDROID_ROOT=$(find project_src -maxdepth 8 -path "*/android" -type d | head -n 1 || true)
+          fi
+
+          if [ -z "$ANDROID_ROOT" ]; then
+            echo "ERROR: Android root not found"
+            find project_src -maxdepth 4
+            exit 1
+          fi
+
+          echo "Building inside root: $ANDROID_ROOT"
+          cd "$ANDROID_ROOT"
+
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+          unzip -qo /tmp/gradle.zip -d /tmp/gradle
+
+          if [ ! -f ./gradlew ]; then
+            /tmp/gradle/gradle-8.7/bin/gradle wrapper --gradle-version 8.7 --distribution-type bin
+          fi
+
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: The30thFloor-APK
+          path: '**/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
